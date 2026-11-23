@@ -9,8 +9,9 @@ Built on the [pcrecomp](https://github.com/sp00nznet/pcrecomp) toolchain, with
 no commercial tools, and the sibling of [gta](https://github.com/sp00nznet/gta),
 the first game's recompilation, whose runtime and shims this one starts from.
 
-**Early.** The executable is unwrapped and all three of the game's modules are
-lifted to C with 0 errors. It does not run yet: see [Status](#status).
+**Playable start.** The lifted game boots to its menu and starts a game in
+Anywhere City, where scripted input walks the player through Downtown, on our
+own DirectDraw and Direct3D with a software rasterizer. See [Status](#status).
 
 ## Getting Started
 
@@ -45,36 +46,66 @@ python tools/lift.py original/GTA2
    `drive32` into `src/recomp/gen/<module>/`, with one dispatch table over all
    three.
 
-`tools/lift.py` finds pcrecomp at `../pcrecomp-gta` or `../pcrecomp`, or
-wherever `PCRECOMP` points. The TAC fix is on pcrecomp's `gta` branch.
+`tools/lift.py` finds pcrecomp at `../pcrecomp-gta2`, `../pcrecomp-gta` or
+`../pcrecomp`, or wherever `PCRECOMP` points. The TAC fix is on pcrecomp's
+`gta` branch. `tools/seeds_gta2.json` names functions the scans miss.
+
+### 2. Build and run
+
+```bash
+build.cmd                          # MSVC 2022 x86 + CMake + Ninja -> build/gta2recomp.exe
+py -3 tools/run.py --secs 60 -- --run --watchdog 55 --shot 30 work/shots/menu.bmp
+```
+
+`tools/run.py` runs the host on a private desktop of its own (a unique name per
+run), muted, and stops it by PID. `build\gta2recomp.exe --run --sound` plays it
+in a window. Host switches: `--key DIK@S[-E]` presses (or holds) a DirectInput
+key, `--shot S FILE.bmp` saves the frame buffer, `--video-log` traces
+DirectDraw/Direct3D, `--watchdog S` ends the run.
+
+The game's settings come from `work/gta2.reg`, a private copy the host writes
+on first run (the Direct3D DLLs selected, movies off); the real registry is
+never written. Note the game reads and writes its save slots in
+`original/GTA2/player/`.
 
 ## Status
 
 | Module | What it is | Entries lifted | Errors |
 |---|---|---|---|
-| `gta2.exe` (unwrapped) | the game | 49,713 (44,955 bodies), 90.8% of code | 0 |
+| `gta2.exe` (unwrapped) | the game | 49,721 (+7 seeds), 90.8% of code | 0 |
 | `Dmavideo.dll` | video: DirectDraw modes, surfaces, flips | 359 (217 bodies), 91.9% | 0 |
-| `d3ddll.dll` | renderer: the `gbh_*` API on Direct3D (DX5) | 451 (218 bodies), 94.7% | 0 |
+| `d3ddll.dll` | renderer: the `gbh_*` API on Direct3D (**DirectX 6**) | 451 (218 bodies), 94.7% | 0 |
 
 Done:
 
 - TAC unwrapped by emulation: OEP `0x5E91A0` (MSVC `WinMainCRTStartup`), 210
   imports across 12 DLLs recovered
 - All three modules catalogued and lifted
+- **Runtime** on pcrecomp's `native32` + `modules32`: the three modules at their
+  own bases (`gta2.exe` 0x400000, `d3ddll.dll` 0xE00000, `Dmavideo.dll`
+  0x1000000), `LoadLibrary`/`GetProcAddress` answered with the lifted modules;
+  the game's `HKLM\SOFTWARE\DMA Design Ltd\GTA2` from a private `.reg` file
+- **DirectDraw 4 + Direct3D 3 (DirectX 6 immediate mode)** as our own COM
+  objects (`src/video`): `IDirect3D3`, `IDirect3DDevice3` (TL vertices through
+  `DrawPrimitive`, legacy render states), `IDirect3DViewport3`,
+  `IDirect3DTexture2`, gamma control; a software rasterizer behind an
+  API-neutral seam (`raster.h`): perspective-correct, nearest/bilinear, colour
+  key, texture-map blend modes, alpha test and blend, specular, fog, z-buffer.
+  Frames go to the window with GDI and to `--shot` from the frame buffer
+- **Miles** on GTA1's shim and mixer (`src/sound`), now with IMA ADPCM streams
+  (the vocals and radio); 3D samples played as 2D. Muted test runs still mix:
+  `GTA_AUDIO_DUMP=x.wav` records the mix (a 69 s run: peak 23,574) while the
+  output is silent
+- **Menu, then a game in Anywhere City**: scripted keys pick "start play in
+  area 1", the level loads, and the player walks Downtown; about 16-20 fps
+- Bink movies and DirectPlay answered "not available"
 
-Next, in order:
+Next:
 
-1. **The runtime**: the GTA1 recomp's image premap, bridges and shims, taught to
-   load lifted DLLs at their own bases (`Dmavideo.dll` at `0x1000000`,
-   `d3ddll.dll` at `0xE00000`) and hand back their lifted exports from
-   `GetProcAddress`
-2. **A registry** answering `HKLM\SOFTWARE\DMA Design Ltd\GTA2\Screen`, which
-   names the video and render DLLs
-3. **Direct3D**: GTA2 has no software renderer. `d3ddll.dll` draws pre-lit,
-   pre-transformed triangles with `DrawPrimitive`, so the shim needs a
-   textured-triangle rasterizer into the DirectDraw surface. The GTA1 shim
-   already provides that surface.
-4. The menu, then Anywhere City
+1. Get into a car and drive (the script walks; it has not found a car yet)
+2. Speed: the generated C is built at `/Od`; the rasterizer is scalar
+3. A Direct3D 11 backend behind `raster.h`, as RA2's and Gunman's presenters
+4. Gamma ramp applied at present; 3D sound positions
 
 ## Documentation
 

@@ -38,7 +38,7 @@ a time in a sandbox with no Windows underneath it; no process is created.
 |---|---|---|---|
 | `gta2.exe` | `0x400000` | 3.0 MB | the game; imports MSS, Bink, DirectInput, DirectPlay -- no DirectDraw |
 | `Dmavideo.dll` | `0x1000000` | 76 KB | `Vid_*`: DirectDraw modes, surfaces, flips ("DMA Video (Direct Draw implementation) 1.8.1") |
-| `d3ddll.dll` | `0xE00000` | 309 KB | `gbh_*`: the renderer, on Direct3D (DX5) |
+| `d3ddll.dll` | `0xE00000` | 309 KB | `gbh_*`: the renderer, on Direct3D (DirectX 6) |
 
 The exe picks the two DLLs by name from
 `HKLM\SOFTWARE\DMA Design Ltd\GTA2\Screen` (`videoname`, `rendername`) and loads
@@ -60,3 +60,37 @@ Direct3D answered.
 37,068 of the exe's catalogued functions are leaves. That is high, and worth
 scoring against a reference before trusting: part of it is likely data decoded
 as code.
+
+The leaf count is mostly real: GTA2 is C++ with many small accessors. Only 423
+entries are 2 bytes or less. Those few are data-as-code, and they do harm:
+around `0x498D00` they claimed bytes inside a static initializer, so
+`0x498CE0` and `0x498DE0` were never lifted and the CRT's `_initterm`
+dispatched to nothing. The fix is seeding: `tools/seeds_gta2.json` lists the
+functions runs found missing (those two, an `atexit` destructor at `0x5405B0`,
+and code addresses pushed as immediates that the catalog lacked).
+
+## The runtime
+
+pcrecomp's `native32` with its multi-module loader. `gta2.exe` loads its video
+and render DLLs by the names in `HKLM\SOFTWARE\DMA Design Ltd\GTA2\Screen`;
+`modules32` answers with the lifted modules (their DllMains run lifted). The
+registry is a private `.reg` file (`native32_registry`). Walls:
+
+- `DirectDrawCreate` went to the real ddraw: native32's built-in shim of that
+  name is matched before a redirect, so ours is a host shim.
+- "Incorrect version of DirectX": the SDK's `GetDXVersion` creates a
+  DirectMusic object to recognise DirectX 6. An IUnknown that only releases
+  is enough.
+- `Vid_SetGamma` asks the primary for `IDirectDrawGammaControl`.
+- No device: `gbh_Init` asks for the **second** Direct3D device enumerated
+  (`sub_00E01B90(ctx, 2)`), as DirectX 6 lists RGB emulation first and the HAL
+  second. We list both; both are our rasterizer.
+
+## Direct3D
+
+`d3ddll.dll` uses `IID_IDirect3D3` and `IID_IDirect3DTexture2`: DirectX 6
+immediate mode, not 5. It draws pre-transformed, pre-lit triangles with
+`IDirect3DDevice3::DrawPrimitive` and sets state through the legacy render
+states (it never calls `SetTextureStageState`). `src/video/d3d.c` keeps that
+state and hands each triangle to `raster.h`, whose software implementation is
+`raster.c`.
