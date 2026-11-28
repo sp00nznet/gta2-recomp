@@ -23,7 +23,7 @@ The emulator's last instructions before that fetch showed why:
 
 TAC writes a lone `ret` into the image's first byte and calls it, a check that
 the page is executable, then puts the byte back. That call is not the OEP. The
-unpacker now does the `ret` itself and carries on (pcrecomp branch `gta`), and
+unpacker now does the `ret` itself and carries on (pcrecomp#212), and
 the wrapper runs to completion: OEP `0x5E91A0`, the MSVC CRT's
 `WinMainCRTStartup` (`push ebp / mov ebp, esp / push -1 / push 0x5FB2C0 /
 push 0x5ECE08 / mov eax, fs:[0]`), with 210 imports across 12 DLLs rebuilt

@@ -9,12 +9,12 @@
    disasm32 into work/<name>.functions.json and lifted with drive32 into
    src/recomp/gen/<name>/, and one dispatch table is written over all of them.
 tools/seeds_<module>.json names functions the scans miss (found by running).
-PCRECOMP points at a pcrecomp checkout (default ../pcrecomp-gta2, ../pcrecomp-gta, ../pcrecomp).
+PCRECOMP points at a pcrecomp checkout (default ../pcrecomp).
 """
 import json, os, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PCR = os.environ.get('PCRECOMP') or next(p for p in (os.path.join(ROOT, '..', d) for d in ('pcrecomp-gta2', 'pcrecomp-gta', 'pcrecomp'))
+PCR = os.environ.get('PCRECOMP') or next(p for p in (os.path.join(ROOT, '..', d) for d in ('pcrecomp',))
                                          if os.path.isdir(os.path.join(p, 'tools', 'lift')))
 TOOLS = os.path.join(PCR, 'tools')
 sys.path[:0] = [os.path.join(TOOLS, 'lift'), os.path.join(TOOLS, 'pe')]

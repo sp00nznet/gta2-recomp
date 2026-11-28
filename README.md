@@ -46,9 +46,9 @@ python tools/lift.py original/GTA2
    `drive32` into `src/recomp/gen/<module>/`, with one dispatch table over all
    three.
 
-`tools/lift.py` finds pcrecomp at `../pcrecomp-gta2`, `../pcrecomp-gta` or
-`../pcrecomp`, or wherever `PCRECOMP` points. The TAC fix is on pcrecomp's
-`gta` branch. `tools/seeds_gta2.json` names functions the scans miss.
+`tools/lift.py` finds pcrecomp at `../pcrecomp`, or wherever `PCRECOMP`
+points. The TAC fix is on pcrecomp's main (pcrecomp#212).
+`tools/seeds_gta2.json` names functions the scans miss.
 
 ### 2. Build and run
 

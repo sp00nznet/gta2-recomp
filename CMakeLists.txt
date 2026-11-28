@@ -23,7 +23,7 @@ endif()
 # pcrecomp's gta2 branch (the TAC unwrap, and anything this port needs from it).
 set(PCRECOMP "$ENV{PCRECOMP}" CACHE PATH "pcrecomp checkout")
 if(NOT PCRECOMP)
-  foreach(cand ../pcrecomp-gta2 ../pcrecomp-gta ../pcrecomp)
+  foreach(cand ../pcrecomp)
     if(EXISTS "${CMAKE_SOURCE_DIR}/${cand}/runtime/native32/native32.h")
       get_filename_component(PCRECOMP "${CMAKE_SOURCE_DIR}/${cand}" ABSOLUTE)
       break()
