@@ -96,7 +96,13 @@ settings, F11 and Alt+Enter for borderless fullscreen, its place and size in
 `gta2recomp.ini`, and gpu3d draws into it with a swap chain of its own and
 follows its size. Its first size is 16:9 at 85% of the work area's height.
 The game's own moves, sizes and styles for the window are ignored once the
-presenter has it. With `--classic`, the presenter draws the software frame
+presenter has it. Checked in the netlab testbox's desktop session (a
+scheduled task, scripted keys): the window opens at 1088x612, the presenter
+takes it, gpu3d draws into its swap chain, the game plays at the monitor's
+1280x800 with Hor+, pillarboxed in the 16:9 window. 6.3 frames a second there:
+that VM's display is not the RX 6700, so every frame is copied between
+adapters (Shogo and MechWarrior 2 measured the same). F11, F10 and a resize
+are not checked yet. With `--classic`, the presenter draws the software frame
 (`present_show`). F10 adds "Classic software renderer (next start)".
 
 ## Keys and the pad
