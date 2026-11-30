@@ -95,7 +95,15 @@ static DDGAMMARAMP g_gamma;
 static HRESULT WINAPI g_QI(void* t, REFIID r, void** o) { (void)t; (void)r; *o = NULL; return E_NOINTERFACE; }
 static ULONG WINAPI g_Ref(void* t) { (void)t; return 1; }
 static HRESULT WINAPI g_Get(void* t, DWORD f, DDGAMMARAMP* r) { (void)t; (void)f; *r = g_gamma; return DD_OK; }
-static HRESULT WINAPI g_Set(void* t, DWORD f, DDGAMMARAMP* r) { (void)t; (void)f; if (r) g_gamma = *r; return DD_OK; }
+static HRESULT WINAPI g_Set(void* t, DWORD f, DDGAMMARAMP* r) {
+    (void)t; (void)f;
+    if (!r) return DD_OK;
+    g_gamma = *r;
+    static int n;
+    if (n++ < 4) fprintf(stderr, "[dd] gamma ramp: red 0 %u, 64 %u, 128 %u, 192 %u, 255 %u\n", r->red[0], r->red[64],
+                         r->red[128], r->red[192], r->red[255]);
+    return DD_OK;
+}
 static void* gamma_vt[5] = { g_QI, g_Ref, g_Ref, g_Get, g_Set };
 static void* g_gamma_obj = gamma_vt;
 
@@ -184,7 +192,7 @@ static void blit(Surf* d, RECT dr, Surf* s, RECT sr, int keyed, DWORD klo, DWORD
 }
 
 static void after_write(Surf* d) {
-    if ((d->caps & DDSCAPS_PRIMARYSURFACE) && !d->back) present_frame(d);
+    if ((d->caps & DDSCAPS_PRIMARYSURFACE) && !d->back) video_present(d);
 }
 
 static HRESULT WINAPI s_Blt(Surf* d, RECT* dr, void* src, RECT* sr, DWORD flags, DDBLTFX* fx) {
@@ -215,10 +223,10 @@ static HRESULT WINAPI s_BltFast(Surf* d, DWORD x, DWORD y, void* src, RECT* sr, 
 
 static HRESULT WINAPI s_Flip(Surf* s, void* over, DWORD flags) {
     (void)over; (void)flags;
-    if (!s->back) { present_frame(s); return DD_OK; }
+    if (!s->back) { video_present(s); return DD_OK; }
     uint8_t* t = s->bits; s->bits = s->back->bits; s->back->bits = t;
     s->version++, s->back->version++;
-    present_frame(s);
+    video_present(s);
     return DD_OK;
 }
 
@@ -429,10 +437,14 @@ static HRESULT add_mode(void* cb, void* ctx, int w, int h, int bpp, int v1) {
     pf_rgb(&d.ddpfPixelFormat, bpp);
     return ((HRESULT (WINAPI*)(void*, void*))cb)(&d, ctx);
 }
+/* The modes a card of the day listed, and the host's --res. */
+static int g_extra_w, g_extra_h;
+void dd_extra_mode(int w, int h) { g_extra_w = w, g_extra_h = h; }
 static HRESULT enum_modes(void* cb, int v1, void* ctx) {
     static const int m[][2] = { { 640, 480 }, { 800, 600 }, { 1024, 768 } };
     for (int i = 0; i < 3; i++)
-        if (add_mode(cb, ctx, m[i][0], m[i][1], 16, v1) == DDENUMRET_CANCEL) break;
+        if (add_mode(cb, ctx, m[i][0], m[i][1], 16, v1) == DDENUMRET_CANCEL) return DD_OK;
+    if (g_extra_w) add_mode(cb, ctx, g_extra_w, g_extra_h, 16, v1);
     return DD_OK;
 }
 static HRESULT WINAPI d1_EnumDisplayModes(void* t, DWORD f, void* d, void* ctx, void* cb) { (void)t; (void)f; (void)d; return enum_modes(cb, 1, ctx); }
@@ -470,7 +482,9 @@ static HRESULT WINAPI d_RestoreDisplayMode(void* t) { (void)t; return DD_OK; }
 static HRESULT WINAPI d_SetCooperativeLevel(void* t, HWND w, DWORD f) {
     (void)t;
     VLOG("[dd] SetCooperativeLevel(%p, %08lX)\n", (void*)w, f);
+    int first = w && w != g_dd.hwnd;
     g_dd.hwnd = w, g_dd.coop = f;
+    if (first && video_window_hook) video_window_hook(w);
     return DD_OK;
 }
 static HRESULT WINAPI d4_SetDisplayMode(void* t, DWORD w, DWORD h, DWORD bpp, DWORD hz, DWORD f) {

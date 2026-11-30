@@ -20,7 +20,7 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE RelWithDebInfo)
 endif()
 
-# pcrecomp's gta2 branch (the TAC unwrap, and anything this port needs from it).
+# pcrecomp main (the TAC unwrap, runtime/gpu3d, runtime/present).
 set(PCRECOMP "$ENV{PCRECOMP}" CACHE PATH "pcrecomp checkout")
 if(NOT PCRECOMP)
   foreach(cand ../pcrecomp)
@@ -31,6 +31,8 @@ if(NOT PCRECOMP)
   endforeach()
 endif()
 include(${PCRECOMP}/cmake/pcrecomp_gen.cmake)
+include(${PCRECOMP}/cmake/pcrecomp_gpu3d.cmake)
+include(${PCRECOMP}/cmake/pcrecomp_present.cmake)
 
 set(HOST_SOURCES
   src/host/host.c
@@ -45,6 +47,8 @@ add_executable(gta2
 )
 # The generated C at /Od: 50,000 functions build in minutes (-DPCRECOMP_GEN_OPT=ON for /O2).
 pcrecomp_gen_sources(gta2)
+pcrecomp_gpu3d(gta2)     # the remaster's 3D: Direct3D 11 at the window's size
+pcrecomp_present(gta2)   # its window: F10, F11, the ini, the pad
 target_include_directories(gta2 PRIVATE
   src/host src/recomp/gen ${PCRECOMP}/runtime/native32 ${PCRECOMP}/runtime/recomp32)
 target_compile_definitions(gta2 PRIVATE RECOMP_RETADDR=0u _CRT_SECURE_NO_WARNINGS

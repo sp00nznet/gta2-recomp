@@ -3,3 +3,4 @@ work/
 build/
 src/recomp/gen/
 *.bmp
+build-farm*/

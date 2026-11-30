@@ -9,9 +9,11 @@ Built on the [pcrecomp](https://github.com/sp00nznet/pcrecomp) toolchain, with
 no commercial tools, and the sibling of [gta](https://github.com/sp00nznet/gta),
 the first game's recompilation, whose runtime and shims this one starts from.
 
-**Playable start.** The lifted game boots to its menu and starts a game in
-Anywhere City, where scripted input walks the player through Downtown, on our
-own DirectDraw and Direct3D with a software rasterizer. See [Status](#status).
+**Playable start, remastered.** The lifted game boots to its menu and starts a
+game in Anywhere City. Its 3D is drawn on the GPU (Direct3D 11) at the
+window's size, a wider screen sees more of the city, and it plays in a window
+with F10 settings, F11 fullscreen and an Xbox pad. See
+[What the remaster adds](#what-the-remaster-adds) and [Status](#status).
 
 ## Getting Started
 
@@ -57,16 +59,35 @@ build.cmd                          # MSVC 2022 x86 + CMake + Ninja -> build/gta2
 py -3 tools/run.py --secs 60 -- --run --watchdog 55 --shot 30 work/shots/menu.bmp
 ```
 
+The farm builds it too (`netlab build gta2-recomp --slot gta2`): clang-cl and
+the MSVC SDK on Linux.
+
 `tools/run.py` runs the host on a private desktop of its own (a unique name per
 run), muted, and stops it by PID. `build\gta2recomp.exe --run --sound` plays it
 in a window. Host switches: `--key DIK@S[-E]` presses (or holds) a DirectInput
-key, `--shot S FILE.bmp` saves the frame buffer, `--video-log` traces
-DirectDraw/Direct3D, `--watchdog S` ends the run.
+key, `--shot S FILE.bmp` saves the picture, `--compare S PATH` draws one frame
+with both renderers, `--fps` prints the frame rate, `--video-log` traces
+DirectDraw/Direct3D, `--watchdog S` ends the run, `--headless` runs on a
+desktop of its own with the picture offscreen (`--gpu-size WxH`).
 
 The game's settings come from `work/gta2.reg`, a private copy the host writes
 on first run (the Direct3D DLLs selected, movies off); the real registry is
 never written. Note the game reads and writes its save slots in
 `original/GTA2/player/`.
+
+## What the remaster adds
+
+| | |
+|---|---|
+| **The 3D on the GPU** | pcrecomp's `gpu3d` (Direct3D 11) behind the software rasterizer's seam: the same triangles and state, drawn at the window's size, the game's 2D composited over them. The same frame as the software path ([compare](docs/screenshots/compare-classic.png) / [GPU](docs/screenshots/compare-gpu.png)). 28-30 fps at 1920x1080 on an RX 6700 (the game's own 30 fps limit; 43-46 without it), against 2.6-3.0 for the software path on that machine |
+| **Any resolution** | the game's mode is the monitor's (at most 1080 lines; the 3D is drawn at the window's size anyway), or `--res WxH`, or `res=` in the ini |
+| **Hor+** | the game's camera scale is width-based (Vert-: 16:9 sees less above and below); it is height-based for the world and the game's own for the HUD, so a wider screen sees more city and the HUD stays at the edges ([1080p](docs/screenshots/remaster-1080.png), [21:9](docs/screenshots/remaster-ultrawide.png), [the game's own](docs/screenshots/game-own-view-1080.png)). `--classic-view` turns it off |
+| **The window** | pcrecomp's presenter (`present_attach`): F10's settings, F11 and Alt+Enter for borderless fullscreen, the window's place, `gta2recomp.ini` |
+| **The keyboard and an Xbox pad** | live keys through DirectInput; the pad presses GTA2's own controls (its `Control` settings) by `controller.ini`, written on the first run |
+| **`--classic`** | the original: the software rasterizer at 640x480 (also `classic=1` in the ini, or the F10 menu) |
+
+[docs/remaster.md](docs/remaster.md) has how each works and how it was
+measured.
 
 ## Status
 
@@ -91,7 +112,7 @@ Done:
   `IDirect3DTexture2`, gamma control; a software rasterizer behind an
   API-neutral seam (`raster.h`): perspective-correct, nearest/bilinear, colour
   key, texture-map blend modes, alpha test and blend, specular, fog, z-buffer.
-  Frames go to the window with GDI and to `--shot` from the frame buffer
+  With `--classic` the frames go to the presenter (`present_show`)
 - **Miles** on GTA1's shim and mixer (`src/sound`), now with IMA ADPCM streams
   (the vocals and radio); 3D samples played as 2D. Muted test runs still mix:
   `GTA_AUDIO_DUMP=x.wav` records the mix (a 69 s run: peak 23,574) while the
@@ -100,17 +121,18 @@ Done:
   area 1", the level loads, and the player walks Downtown; about 16-20 fps
 - Bink movies and DirectPlay answered "not available"
 
-Next:
+- **The remaster** (above): the GPU renderer, any resolution, Hor+, the
+  window, the keyboard and the pad
 
-1. Get into a car and drive (the script walks; it has not found a car yet)
-2. Speed: the generated C is built at `/Od`; the rasterizer is scalar
-3. A Direct3D 11 backend behind `raster.h`, as RA2's and Gunman's presenters
-4. Gamma ramp applied at present; 3D sound positions
+Next: [ROADMAP.md](ROADMAP.md).
 
 ## Documentation
 
 - [docs/BRINGUP.md](docs/BRINGUP.md): the unwrap, the module layout, and each wall
   as it falls
+- [docs/remaster.md](docs/remaster.md): the GPU renderer, Hor+, the window and
+  the pad, and the measurements
+- [CHANGELOG.md](CHANGELOG.md), [ROADMAP.md](ROADMAP.md)
 
 ## License
 

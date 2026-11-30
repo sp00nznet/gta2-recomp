@@ -6,12 +6,14 @@
  * triangles (D3DFVF_TLVERTEX) with DrawPrimitive; its state goes in through
  * the legacy render states (TEXTUREMAPBLEND, COLORKEYENABLE, SRCBLEND...),
  * its textures are IDirect3DTexture2 interfaces of surfaces dd.c made. The
- * objects here keep that state and hand every primitive to raster.h.
+ * objects here keep that state and hand every primitive to gpu3d (the
+ * remaster: Direct3D 11 at the window's size) or to raster.h (--classic).
  *
  * The device answers as a hardware (HAL) device with 16-bit rendering and
  * depth, and textures in 565, 1555 and 4444.
  */
 #include "raster.h"
+#include "gpu3d/gpu3d.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -229,10 +231,25 @@ static HRESULT WINAPI v_SetBackground(VP* v, D3DMATERIALHANDLE h) { v->bg = (Mat
 static HRESULT WINAPI v_GetBackground(VP* v, D3DMATERIALHANDLE* h, BOOL* valid) {
     *h = (D3DMATERIALHANDLE)(uintptr_t)v->bg; *valid = v->bg != NULL; return DD_OK;
 }
+static int begin_gpu(Dev* d);
+static void fill_key(Surf* t, RECT r);
+static int g_cmp_frame;
+static Surf g_shadow;
 static HRESULT clear(VP* v, DWORD n, D3DRECT* rects, DWORD flags, uint32_t argb, float z) {
     Surf* rt = g_dev ? g_dev->target : NULL;
     if (!rt) return DD_OK;
     RECT whole = { (LONG)v->vp.dwX, (LONG)v->vp.dwY, (LONG)(v->vp.dwX + v->vp.dwWidth), (LONG)(v->vp.dwY + v->vp.dwHeight) };
+    if (video_gpu && begin_gpu(g_dev)) {   /* the 3D target; a target clear makes the 2D there holes too */
+        D3DRECT all = { whole.left, whole.top, whole.right, whole.bottom };
+        if (!n || !rects) n = 1, rects = &all;
+        for (DWORD i = 0; i < n; i++) {
+            RECT r = { rects[i].x1, rects[i].y1, rects[i].x2, rects[i].y2 };
+            gpu3d_clear(r.left, r.top, r.right, r.bottom, flags & D3DCLEAR_TARGET, argb & 0xFFFFFFu, flags & D3DCLEAR_ZBUFFER, z);
+            if (flags & D3DCLEAR_TARGET) fill_key(rt, r);
+            if (g_cmp_frame) raster_clear(&g_shadow, &r, flags & D3DCLEAR_TARGET, argb, flags & D3DCLEAR_ZBUFFER, z);
+        }
+        return DD_OK;
+    }
     if (!n || !rects) { raster_clear(rt, &whole, flags & D3DCLEAR_TARGET, argb, flags & D3DCLEAR_ZBUFFER, z); return DD_OK; }
     for (DWORD i = 0; i < n; i++) {
         RECT r = { rects[i].x1, rects[i].y1, rects[i].x2, rects[i].y2 };
@@ -291,7 +308,8 @@ static HRESULT WINAPI e_EnumTextureFormats(Dev* d, LPD3DENUMPIXELFORMATSCALLBACK
     }
     return DD_OK;
 }
-static HRESULT WINAPI e_BeginScene(Dev* d) { (void)d; return DD_OK; }
+void (*d3d_scene_hook)(void);
+static HRESULT WINAPI e_BeginScene(Dev* d) { (void)d; if (d3d_scene_hook) d3d_scene_hook(); return DD_OK; }
 static HRESULT WINAPI e_EndScene(Dev* d) { (void)d; return DD_OK; }
 static HRESULT WINAPI e_GetDirect3D(Dev* d, void** o) { (void)d; *o = &g_d3d; g_d3d.refs++; return DD_OK; }
 static HRESULT WINAPI e_SetRenderTarget(Dev* d, void* s, DWORD f) { (void)f; Surf* t = dd_surf(s); if (t) d->target = t; return DD_OK; }
@@ -371,10 +389,135 @@ static int decode(DWORD fvf, const uint8_t* src, DWORD n, rvert* out) {
     return 1;
 }
 
-static void draw(Dev* d, DWORD prim, const rvert* v, const WORD* idx, DWORD n) {
+/* ------------------------------------------------------------- the GPU */
+
+int video_gpu = 1;
+long d3d_draws, d3d_tris;
+static int g_began;
+static volatile LONG g_cmp_due;
+int d3d_frame_3d(void) { return g_began; }
+void d3d_frame_done(void) { g_began = 0, g_cmp_frame = 0; }
+void d3d_compare(void) { InterlockedExchange(&g_cmp_due, 1); }
+const Surf* d3d_compare_shadow(void) { return g_cmp_frame ? &g_shadow : NULL; }
+
+static RECT view_rect(Dev* d) {
+    RECT r = { 0, 0, d->target->w, d->target->h };
+    if (d->vp && d->vp->vp.dwWidth && d->vp->vp.dwHeight)
+        SetRect(&r, (int)d->vp->vp.dwX, (int)d->vp->vp.dwY, (int)(d->vp->vp.dwX + d->vp->vp.dwWidth),
+                (int)(d->vp->vp.dwY + d->vp->vp.dwHeight));
+    return r;
+}
+
+static void fill_key(Surf* t, RECT r) {
+    if (r.left < 0) r.left = 0;
+    if (r.top < 0) r.top = 0;
+    if (r.right > t->w) r.right = t->w;
+    if (r.bottom > t->h) r.bottom = t->h;
+    for (int y = r.top; y < r.bottom; y++) {
+        uint16_t* p = (uint16_t*)(t->bits + (size_t)y * t->pitch);
+        for (int x = r.left; x < r.right; x++) p[x] = KEY16;
+    }
+    t->version++;
+}
+
+/* A frame's first 3D: what the game drew so far is the under layer, and the
+ * view becomes the key, so whatever 2D the game draws after it (blits, text)
+ * is the over layer at the present. On a compare frame the software
+ * rasterizer draws the same 3D into a shadow of the back buffer. */
+static int begin_gpu(Dev* d) {
+    Surf* t = d->target;
+    if (!t || t->bpp != 16 || !video_gpu_open()) return 0;
+    if (g_began) return 1;
+    g_began = 1;
+    gpu3d_view(t->w, t->h, 1);
+    gpu3d_image under = { t->bits, t->w, t->h, t->pitch, 16, 0xF800, 0x07E0, 0x001F, 0, NULL, 0, 0, 0 };
+    gpu3d_begin(&under, KEY16);
+    g_cmp_frame = g_cmp_due && InterlockedExchange(&g_cmp_due, 0);
+    if (g_cmp_frame) {
+        if (g_shadow.w != t->w || g_shadow.h != t->h) {
+            free(g_shadow.bits);
+            g_shadow = *t;
+            g_shadow.bits = (uint8_t*)malloc((size_t)t->pitch * t->h);
+            g_shadow.tcache = g_shadow.gtex = NULL;
+        }
+        g_shadow.zbuf = t->zbuf;   /* the software z-buffer: nothing else writes it on the GPU path */
+        memcpy(g_shadow.bits, t->bits, (size_t)t->pitch * t->h);
+    }
+    fill_key(t, view_rect(d));
+    return 1;
+}
+
+static void gpu_state(Dev* d, gpu3d_state* s) {
+    const DWORD* rs = d->rs;
+    Surf* x = d->tex;
+    memset(s, 0, sizeof *s);
+    if (x && x->bits && (x->bpp == 16 || x->bpp == 32)) {
+        const DDPIXELFORMAT* pf = &x->pf;
+        gpu3d_image img = { x->bits, x->w, x->h, x->pitch, x->bpp, pf->dwRBitMask, pf->dwGBitMask, pf->dwBBitMask,
+                            (pf->dwFlags & DDPF_ALPHAPIXELS) ? pf->dwRGBAlphaBitMask : 0, NULL, x->has_ck,
+                            x->ck.dwColorSpaceLowValue, x->ck.dwColorSpaceHighValue };
+        gpu3d_texture((gpu3d_tex**)&x->gtex, x->version, &img);
+        s->tex = (gpu3d_tex*)x->gtex;
+    }
+    DWORD mag = rs[D3DRENDERSTATE_TEXTUREMAG], addr = rs[D3DRENDERSTATE_TEXTUREADDRESS];
+    s->linear = mag == D3DFILTER_LINEAR || mag >= D3DFILTER_MIPLINEAR;
+    s->clamp = addr == D3DTADDRESS_CLAMP ? 1 : addr == D3DTADDRESS_MIRROR ? 2 : 0;
+    s->perspective = rs[D3DRENDERSTATE_TEXTUREPERSPECTIVE] != 0;
+    s->colorkey = rs[D3DRENDERSTATE_COLORKEYENABLE] && x && x->has_ck;
+    s->texop = (int)rs[D3DRENDERSTATE_TEXTUREMAPBLEND];
+    s->blend = rs[D3DRENDERSTATE_ALPHABLENDENABLE] != 0;
+    s->src = (int)rs[D3DRENDERSTATE_SRCBLEND], s->dst = (int)rs[D3DRENDERSTATE_DESTBLEND];
+    s->atest = rs[D3DRENDERSTATE_ALPHATESTENABLE] != 0;
+    s->afunc = (int)rs[D3DRENDERSTATE_ALPHAFUNC], s->aref = (int)rs[D3DRENDERSTATE_ALPHAREF];
+    s->ztest = rs[D3DRENDERSTATE_ZENABLE] != 0;
+    s->zwrite = s->ztest && rs[D3DRENDERSTATE_ZWRITEENABLE];
+    s->zfunc = (int)rs[D3DRENDERSTATE_ZFUNC];
+    s->specular = rs[D3DRENDERSTATE_SPECULARENABLE] != 0;
+    s->fog = rs[D3DRENDERSTATE_FOGENABLE] != 0;
+    s->fogcolor = rs[D3DRENDERSTATE_FOGCOLOR] & 0xFFFFFFu;
+    s->flat = rs[D3DRENDERSTATE_SHADEMODE] == D3DSHADE_FLAT;
+    s->cull = (int)rs[D3DRENDERSTATE_CULLMODE];
+}
+
+/* Strips and fans as lists, in raster.c's vertex order (so flat shading takes
+ * the same vertex's colour). rvert has gpu3d_vertex's layout. 0: not drawn
+ * here (no GPU yet), so the software rasterizer draws it. */
+static int gpu_draw(Dev* d, DWORD prim, const rvert* v, DWORD nv, const WORD* idx, DWORD n) {
+    static uint16_t* ib;
+    static DWORD cap;
+    if (prim != D3DPT_TRIANGLELIST && prim != D3DPT_TRIANGLESTRIP && prim != D3DPT_TRIANGLEFAN) {
+        UNIMPL("lines and points on the GPU");
+        return 1;
+    }
+    DWORD nt = prim == D3DPT_TRIANGLELIST ? n / 3 : n >= 3 ? n - 2 : 0;
+    if (!nt) return 1;
+    if (!begin_gpu(d)) return 0;
+    if (nt * 3 > cap) { cap = nt * 3 + 768; ib = (uint16_t*)realloc(ib, cap * 2); }
+#define I(k) (uint16_t)(idx ? idx[k] : (k))
+    for (DWORD t = 0, o = 0; t < nt; t++, o += 3) {
+        if (prim == D3DPT_TRIANGLELIST) ib[o] = I(3 * t), ib[o + 1] = I(3 * t + 1), ib[o + 2] = I(3 * t + 2);
+        else if (prim == D3DPT_TRIANGLEFAN) ib[o] = I(0), ib[o + 1] = I(t + 1), ib[o + 2] = I(t + 2);
+        else if (t & 1) ib[o] = I(t + 1), ib[o + 1] = I(t), ib[o + 2] = I(t + 2);
+        else ib[o] = I(t), ib[o + 1] = I(t + 1), ib[o + 2] = I(t + 2);
+    }
+#undef I
+    gpu3d_state st;
+    gpu_state(d, &st);
+    gpu3d_triangles((const gpu3d_vertex*)v, (int)nv, ib, (int)(nt * 3), &st);
+    d->draws++, d->tris += (long)nt, d3d_draws++, d3d_tris += (long)nt;
+    if (g_cmp_frame) {
+        rstate rs;
+        state(d, &rs);
+        for (DWORD k = 0; k < nt * 3; k += 3) raster_triangle(&g_shadow, &v[ib[k]], &v[ib[k + 1]], &v[ib[k + 2]], &rs);
+    }
+    return 1;
+}
+
+static void draw(Dev* d, DWORD prim, const rvert* v, DWORD nv, const WORD* idx, DWORD n) {
+    if (video_gpu && gpu_draw(d, prim, v, nv, idx, n)) return;
     rstate st;
     state(d, &st);
-    d->draws++;
+    d->draws++, d3d_draws++;
 #define V(i) (&v[idx ? idx[i] : (i)])
     switch (prim) {
     case D3DPT_TRIANGLELIST:
@@ -412,7 +555,7 @@ static HRESULT WINAPI e_DrawPrimitive(Dev* d, D3DPRIMITIVETYPE prim, DWORD fvf, 
     (void)flags;
     rvert* v = scratch(n);
     if (!decode(fvf, (const uint8_t*)verts, n, v)) return DDERR_INVALIDPARAMS;
-    draw(d, prim, v, NULL, n);
+    draw(d, prim, v, n, NULL, n);
     return DD_OK;
 }
 static HRESULT WINAPI e_DrawIndexedPrimitive(Dev* d, D3DPRIMITIVETYPE prim, DWORD fvf, void* verts, DWORD nv,
@@ -420,7 +563,7 @@ static HRESULT WINAPI e_DrawIndexedPrimitive(Dev* d, D3DPRIMITIVETYPE prim, DWOR
     (void)flags;
     rvert* v = scratch(nv);
     if (!decode(fvf, (const uint8_t*)verts, nv, v)) return DDERR_INVALIDPARAMS;
-    draw(d, prim, v, idx, ni);
+    draw(d, prim, v, nv, idx, ni);
     return DD_OK;
 }
 
