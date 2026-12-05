@@ -9,7 +9,7 @@ Built on the [pcrecomp](https://github.com/sp00nznet/pcrecomp) toolchain, with
 no commercial tools, and the sibling of [gta](https://github.com/sp00nznet/gta),
 the first game's recompilation, whose runtime and shims this one starts from.
 
-**Playable start, remastered.** The lifted game boots to its menu and starts a
+**v0.1.0, a playable start, remastered.** The lifted game boots to its menu and starts a
 game in Anywhere City. Its 3D is drawn on the GPU (Direct3D 11) at the
 window's size, a wider screen sees more of the city, and it plays in a window
 with F10 settings, F11 fullscreen and an Xbox pad. See
@@ -29,6 +29,31 @@ say the game may not be mirrored: use the copy you downloaded or your own disc.
 
 Keep game files in `original/`: it is gitignored, as are `work/` and the lifted
 C.
+
+### Installer
+
+1. Download `GTA2-Recomp-Installer-windows-x64.exe` from the
+   [latest release](https://github.com/sp00nznet/gta2-recomp/releases/latest).
+   It isn't signed: if Windows SmartScreen asks, click **More info**, then
+   **Run anyway**.
+2. Choose your installed GTA2 (the folder with `gta2.exe`, `d3ddll.dll`,
+   `Dmavideo.dll` and `data\`), then **Build**. It fetches this repository and
+   pcrecomp as source, installs Python and the Visual Studio Build Tools if
+   they are missing (Windows asks for permission once) and runs `Setup.cmd`.
+   Nothing from the game is downloaded.
+3. Click **Play**.
+
+### Setup.cmd
+
+Double-click **`Setup.cmd`** in a download of this repository (pcrecomp beside
+it as `..\pcrecomp`, or it is cloned there). It checks for Python with
+`pefile`, `capstone` and `unicorn`, pcrecomp and the Visual Studio 2022 C++
+compiler, and asks before installing any of them. Then it copies your
+installed GTA2 into `original\GTA2` (`Setup.cmd -GameDir <folder>` skips the
+question, `-Yes` answers yes), unwraps, lifts and builds, and leaves a
+**GTA2** shortcut in the folder. A rerun skips finished steps; the details go
+to `setup.log`. It runs exactly steps 1 and 2 below. From a fresh clone on an
+8-core Windows VM it took about 6 minutes, then the game reached its menu.
 
 ### 1. Lift it
 

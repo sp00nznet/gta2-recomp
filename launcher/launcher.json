@@ -1,0 +1,18 @@
+{
+  "title": "Grand Theft Auto 2",
+  "repo": "sp00nznet/gta2-recomp",
+  "accent": "#e0b020",
+  "note": {
+    "windows": "Point it at your installed GTA2 (the Rockstar Classics release: the folder holding gta2.exe, d3ddll.dll, Dmavideo.dll and data). It is copied, not changed. The build takes about 10 minutes and 1 GB. Python and the Visual Studio Build Tools are installed if they are missing; the Build Tools are about 3 GB and add 15 to 30 minutes, and Windows asks for permission once. F10 has the settings, F11 is fullscreen; an Xbox pad works.",
+    "default": "GTA2 builds on Windows only for now: the recompiled game runs on Windows' own Direct3D 11. Use the Windows installer."
+  },
+  "game": {
+    "name": "Grand Theft Auto 2 (PC, installed)",
+    "files": ["gta2.exe", "d3ddll.dll", "Dmavideo.dll"]
+  },
+  "sources": [{ "repo": "sp00nznet/pcrecomp", "ref": "main", "dir": "pcrecomp" }],
+  "setup": {
+    "windows": ["cmd", "/c", "Setup.cmd", "-Yes", "-GameDir", "{game}"]
+  },
+  "play": "GTA2.*"
+}

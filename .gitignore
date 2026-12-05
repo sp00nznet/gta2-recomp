@@ -4,3 +4,5 @@ build/
 src/recomp/gen/
 *.bmp
 build-farm*/
+setup.log
+*.lnk

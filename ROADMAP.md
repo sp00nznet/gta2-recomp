@@ -2,7 +2,7 @@
 
 Done: the lift, the runtime, the menu and Anywhere City; the remaster's GPU
 renderer, any resolution, Hor+, the window, the keyboard and the pad
-([docs/remaster.md](docs/remaster.md)).
+([docs/remaster.md](docs/remaster.md)); Setup.cmd and the installer (v0.1.0).
 
 ## Next
 
@@ -19,10 +19,8 @@ renderer, any resolution, Hor+, the window, the keyboard and the pad
    need to go up.
 5. **Modes the game doesn't take:** at 854x480 it kept its cameras at 640x480;
    find what it accepts and list only those.
-6. **A Setup.cmd and an installer** (recomp-launcher), as Shogo's;
-   `installer.yml` `workflow_dispatch` only while the repo is private.
-7. Multiplayer cameras (Hor+ walks every player, untested past one), the
+6. Multiplayer cameras (Hor+ walks every player, untested past one), the
    bonus stages, the other two areas.
-8. Gamma: GTA2 asks for `IDirectDrawGammaControl` but set no ramp in these
+7. Gamma: GTA2 asks for `IDirectDrawGammaControl` but set no ramp in these
    runs; apply one in gpu3d if the brightness setting turns out to use it.
-9. 3D sound positions; Bink movies.
+8. 3D sound positions; Bink movies.

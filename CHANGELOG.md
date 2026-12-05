@@ -4,8 +4,14 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-04
+
 ### Added
 
+- `Setup.cmd` (`tools/setup.ps1`): copies your installed GTA2, unwraps, lifts
+  and builds, and leaves a GTA2 shortcut; `-Yes` and `-GameDir` for
+  recomp-launcher, whose installer (`launcher/launcher.json`,
+  `.github/workflows/installer.yml`) is on each release.
 - **The 3D on the GPU.** `d3d.c` hands GTA2's Direct3D 6 triangles and state to
   pcrecomp's `gpu3d` (Direct3D 11, pcrecomp#223), behind the seam the software
   rasterizer already had; the game's 2D is composited over them. Drawn at the
